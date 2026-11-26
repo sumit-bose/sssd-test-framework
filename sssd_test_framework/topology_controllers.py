@@ -417,12 +417,27 @@ class KeycloakTopologyController(ProvisionedBackupTopologyController):
 
         # Create an IdP client
         keycloak.kclogin()
-        keycloak.conn.run(
-            "/opt/keycloak/bin/kcadm.sh create clients -r master "
+        client_id = keycloak.conn.run(
+            "/opt/keycloak/bin/kcadm.sh create clients -i -r master "
             '-b \'{"clientId": "myclient", "clientAuthenticatorType": "client-secret", '
             '"secret": "ClientSecret123", "serviceAccountsEnabled": true, '
+            '"defaultClientScopes" : [ "service_account", "web-origins", "acr", "kc-admin-api", "roles", "profile", "basic", "email" ], '
             '"attributes": {"oauth2.device.authorization.grant.enabled": "true"}}\' '
         )
+
+        # Newer versions of Keycloak require the scope "kc-admin-api" to allow
+        # access to the REST API for user and group searches. It is not set by
+        # default and we set it if it is available.
+        kc_admin_api_id = keycloak.conn.run(
+            "/opt/keycloak/bin/kcadm.sh get -r master "
+            "client-scopes --fields id,name |jq -r '.[]|select(.name==\"kc-admin-api\")|.id'"
+        )
+        if kc_admin_api_id.stdout and client_id.stdout:
+            keycloak.conn.run(
+                "/opt/keycloak/bin/kcadm.sh update -r master "
+                f"clients/{client_id.stdout}/default-client-scopes/{kc_admin_api_id.stdout}"
+            )
+
         keycloak.conn.run(
             "/opt/keycloak/bin/kcadm.sh add-roles -r master "
             "--cclientid account --rolename view-groups --uusername service-account-myclient"
